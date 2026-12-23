@@ -1,7 +1,7 @@
 // Only Nivo's static files belong in this cache. Account data stays in IndexedDB.
 const scope = self.registration.scope;
 const prefix = "nivo-pwa-" + encodeURIComponent(scope) + "-";
-const cacheName = prefix + "871cae6b3afb89b9";
+const cacheName = prefix + "0d541239ac08aa3c";
 const paths = [
   "./",
   "./manifest.webmanifest",
