@@ -1,7 +1,7 @@
 // Only Nivo's static files belong in this cache. Account data stays in IndexedDB.
 const scope = self.registration.scope;
 const prefix = "nivo-pwa-" + encodeURIComponent(scope) + "-";
-const cacheName = prefix + "bf3684d29405cd75";
+const cacheName = prefix + "06b4e0eae0573278";
 const paths = [
   "./",
   "./manifest.webmanifest",
@@ -24,11 +24,14 @@ self.addEventListener("install", (event) => {
           });
           if (!response.ok || response.type !== "basic")
             throw Error("No app file");
-          if (
-            i === 0 &&
-            !(await response.clone().text()).includes('<meta name="nivo-app"')
-          )
-            throw Error("Unexpected page");
+          if (i === 0) {
+            const html = await response.clone().text();
+            if (
+              !html.includes('<meta name="nivo-app"') ||
+              !html.trimEnd().endsWith("</html>")
+            )
+              throw Error("Unexpected page");
+          }
           if (i === 1 && (await response.clone().json()).short_name !== "Nivo")
             throw Error("Unexpected manifest");
           if (
@@ -63,6 +66,75 @@ self.addEventListener("activate", (event) => {
     })(),
   );
 });
+// Use a complete current response if it arrives quickly. A stalled stream,
+// captive portal or empty HTML response must not hide a working saved copy.
+async function staticResponse(request, canonical) {
+  const controller = new AbortController();
+  const cached = caches
+    .open(cacheName)
+    .then((cache) => cache.match(canonical, { ignoreVary: true }))
+    .catch(() => undefined);
+  const online = (async () => {
+    try {
+      const response = await fetch(request, {
+        signal: controller.signal,
+        cache: "no-cache",
+      });
+      if (!response.ok || response.redirected) return;
+      if (canonical === scope) {
+        if (!response.headers.get("content-type")?.includes("text/html"))
+          return;
+        const html = await response.clone().text();
+        if (
+          !html.includes('<meta name="nivo-app"') ||
+          !html.trimEnd().endsWith("</html>")
+        )
+          return;
+      }
+      return response;
+    } catch {
+      return undefined;
+    }
+  })();
+  let soft, hard;
+  const fallback = new Promise((resolve) => {
+    soft = setTimeout(() => {
+      cached.then((copy) => {
+        if (copy) resolve({ copy });
+      });
+    }, 1600);
+  });
+  const deadline = new Promise((resolve) => {
+    hard = setTimeout(() => resolve(undefined), 12000);
+  });
+  try {
+    const response = await Promise.race([
+      online.then((fresh) => fresh || cached),
+      fallback,
+      deadline,
+    ]);
+    if (response?.copy) {
+      controller.abort();
+      return response.copy;
+    }
+    if (response) return response;
+    controller.abort();
+    if (canonical !== scope) return Response.error();
+    return new Response(
+      '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>Nivo</title><main style="font:17px system-ui;margin:12vh auto;max-width:28rem;padding:24px;color:#151936"><h1>Nivo</h1><p>Check your connection and try again.</p><p lang="fr">Vérifie ta connexion et réessaie.</p><a href="./">Try again · Réessayer</a></main>',
+      {
+        status: 503,
+        headers: {
+          "Content-Type": "text/html; charset=utf-8",
+          "Cache-Control": "no-store",
+        },
+      },
+    );
+  } finally {
+    clearTimeout(soft);
+    clearTimeout(hard);
+  }
+}
 self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET") return;
   const url = new URL(event.request.url);
@@ -71,18 +143,7 @@ self.addEventListener("fetch", (event) => {
   url.hash = "";
   const canonical = url.href === index ? scope : url.href;
   if (!urls.includes(canonical)) return;
-  event.respondWith(
-    (async () => {
-      try {
-        const fresh = await fetch(event.request);
-        if (fresh.status < 500) return fresh;
-      } catch {}
-      const cache = await caches.open(cacheName);
-      return (
-        (await cache.match(canonical, { ignoreVary: true })) || Response.error()
-      );
-    })(),
-  );
+  event.respondWith(staticResponse(event.request, canonical));
 });
 self.addEventListener("message", (event) => {
   if (event.data !== "nivo-offline" || !event.ports[0]) return;
