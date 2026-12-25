@@ -2,7 +2,7 @@ name: iPhone sync
 on:
   workflow_dispatch:
   push:
-    branches: [main, ios-release]
+    branches: [main]
     paths:
       - index.html
       - .github/sync/**
@@ -16,7 +16,8 @@ concurrency:
 jobs:
   safari:
     if: github.event.repository.private == false
-    runs-on: macos-26
+    # Standard public runner with memory for both Chrome and Simulator.
+    runs-on: macos-26-intel
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
