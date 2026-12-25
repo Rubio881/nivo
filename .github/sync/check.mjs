@@ -228,6 +228,15 @@ try {
     const chrome =
       "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
     assert.ok(existsSync(chrome));
+    const simctl = async (...args) => {
+      const task = spawn("xcrun", ["simctl", ...args], { stdio: "inherit" });
+      const [code] = await once(task, "exit");
+      if (code !== 0) throw new Error("Simulator command failed");
+    };
+    // Keep the desktop renderer out of the OS provisioning workload. Open
+    // both browsers fresh after boot, without making any rehearsal edits.
+    await simctl("bootstatus", process.env.NIVO_UDID, "-b");
+    await new Promise((resolve) => setTimeout(resolve, 30000));
     const child = spawn(
       chrome,
       [
@@ -235,6 +244,9 @@ try {
         "--no-first-run",
         "--no-default-browser-check",
         "--disable-extensions",
+        "--disable-backgrounding-occluded-windows",
+        "--disable-renderer-backgrounding",
+        "--disable-background-networking",
         "--disable-background-timer-throttling",
         "--user-data-dir=" + mkdtempSync(join(tmpdir(), "nivo-")),
         base + "#desktop",
@@ -243,19 +255,8 @@ try {
     );
     children.push(() => child.kill());
     child.once("exit", () => fail("Chrome stopped"));
-    // Let Chrome finish its first launch before the simulator consumes
-    // resources. Keep serving requests throughout the asynchronous boot.
-    const simctl = async (...args) => {
-      const task = spawn("xcrun", ["simctl", ...args], { stdio: "inherit" });
-      const [code] = await once(task, "exit");
-      if (code !== 0) throw new Error("Simulator command failed");
-    };
     const startSafari = async () => {
       await first.promise;
-      await simctl("bootstatus", process.env.NIVO_UDID, "-b");
-      // Let the freshly provisioned OS settle before opening the app.
-      // No rehearsal edits. The first user change counts toward the limit.
-      await new Promise((resolve) => setTimeout(resolve, 30000));
       await simctl("openurl", process.env.NIVO_UDID, base + "phone");
       log("Safari launch requested");
     };
