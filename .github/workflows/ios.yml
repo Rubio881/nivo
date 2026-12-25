@@ -1,0 +1,47 @@
+name: iPhone sync
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, ios-sync]
+    paths:
+      - index.html
+      - .github/sync/**
+      - .github/workflows/ios.yml
+
+permissions:
+  contents: read
+concurrency:
+  group: nivo-ios-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  safari:
+    if: github.event.repository.private == false
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Boot an available iPhone
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcrun simctl list -j devices available > "$RUNNER_TEMP/devices.json"
+          udid=$(node -e '
+            const devices = require(process.argv[1]).devices;
+            const phone = Object.entries(devices)
+              .filter(([runtime]) => runtime.includes(".iOS-"))
+              .sort(([a],[b]) => b.localeCompare(a,"en",{numeric:true}))
+              .flatMap(([,items]) => items)
+              .find(item => item.name.startsWith("iPhone") && item.isAvailable);
+            if (!phone) throw Error("No iPhone runtime found");
+            console.error(phone.name);
+            console.log(phone.udid);
+          ' "$RUNNER_TEMP/devices.json")
+          echo "NIVO_UDID=$udid" >> "$GITHUB_ENV"
+          xcrun simctl bootstatus "$udid" -b
+      - name: Compare live edits without cloud polling
+        run: node .github/sync/check.mjs index.html --simulator
+      - name: Shut down the test device
+        if: always() && env.NIVO_UDID != ''
+        run: xcrun simctl shutdown "$NIVO_UDID"
