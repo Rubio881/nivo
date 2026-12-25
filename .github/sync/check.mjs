@@ -23,6 +23,13 @@ const rounds = [
   ["phone", "chart", "categories"],
   ["desktop", "chart", "week"],
   ["phone", "entry", "€73.00"],
+  ["desktop", "entry", "€69.00"],
+  ["desktop", "lang", "fr"],
+  ["phone", "lang", "en"],
+  ["phone", "lang", "fr"],
+  ["desktop", "lang", "en"],
+  ["desktop", "chart", "categories"],
+  ["phone", "chart", "week"],
 ];
 const creds = { user: "trial-" + randomUUID(), pass: randomUUID(), rounds };
 const spaces = new Map(),
@@ -146,7 +153,7 @@ const server = createServer(async (req, res) => {
     }
     if (!/^(ready|visible)-[0-9]+$/.test(event)) return reply({}, 400);
     if (!waiting.has(event)) {
-      waiting.set(event, { role, reply });
+      waiting.set(event, { role, reply, body });
       return;
     }
     const other = waiting.get(event);
@@ -157,9 +164,20 @@ const server = createServer(async (req, res) => {
       hold = Promise.withResolvers();
       started = performance.now();
     } else {
-      const ms = Math.round(performance.now() - started);
+      const elapsed = Math.round(performance.now() - started);
       unlock();
       const [source, kind, v] = rounds[results.length];
+      const [sender, receiver] =
+        role === source ? [body, other.body] : [other.body, body];
+      assert.equal(receiver.action, null);
+      const times = [sender.action, sender.visible, receiver.visible];
+      assert.ok(times.every(Number.isSafeInteger));
+      const ms = Math.max(sender.visible, receiver.visible) - sender.action;
+      assert.ok(
+        Math.min(sender.visible, receiver.visible) >= sender.action &&
+          ms <= elapsed + 10,
+        "Inconsistent test clocks",
+      );
       results.push(ms);
       log(
         source +
@@ -171,9 +189,10 @@ const server = createServer(async (req, res) => {
           v +
           " · " +
           ms +
+          " ms · including test coordination " +
+          elapsed +
           " ms",
       );
-      if (ms > 4000) fail("Live delivery exceeded four seconds");
     }
     other.reply();
     reply();
@@ -224,6 +243,9 @@ try {
     const startSafari = async () => {
       await first.promise;
       await simctl("bootstatus", process.env.NIVO_UDID, "-b");
+      // Let the freshly provisioned OS settle before opening the app.
+      // No rehearsal edits. The first user change counts toward the limit.
+      await new Promise((resolve) => setTimeout(resolve, 30000));
       await simctl("openurl", process.env.NIVO_UDID, base + "phone");
       log("Safari launch requested");
     };
@@ -259,9 +281,31 @@ try {
   if (problem) throw new Error(problem);
   assert.equal(results.length, rounds.length);
   log(
-    "Passed all " +
+    "Delivered all " +
       results.length +
       " changes with storage paused. English and the weekly chart restored. Both cloud saves completed in the isolated store.",
+  );
+  const sorted = results.toSorted((a, b) => a - b);
+  const misses = results.filter((n) => n >= 1000).length;
+  log(
+    "Under 1 second: " +
+      (results.length - misses) +
+      "/" +
+      results.length +
+      ". First edit " +
+      results[0] +
+      " ms, median " +
+      (sorted[Math.floor((sorted.length - 1) / 2)] +
+        sorted[Math.floor(sorted.length / 2)]) /
+        2 +
+      " ms, slowest " +
+      sorted.at(-1) +
+      " ms.",
+  );
+  assert.equal(
+    misses,
+    0,
+    "Every foreground edit must arrive in less than one second",
   );
 } finally {
   unlock();

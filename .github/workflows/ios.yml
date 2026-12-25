@@ -2,7 +2,7 @@ name: iPhone sync
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, speed-050]
     paths:
       - index.html
       - .github/sync/**

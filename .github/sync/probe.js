@@ -87,9 +87,10 @@
     await wait(() => $(".intro") && saved());
     await report("saved");
     step = "live-connection";
-    // Cold simulator startup is separate from edit latency. The four-second
-    // delivery threshold in the coordinator begins only after both are live.
+    // Both browsers run on the same host. Observe before releasing the
+    // barrier, so even an edit that beats the receiver's HTTP reply is timed.
     await wait(live, 135000);
+    await document.fonts.ready;
     const chart = () => $(".select select");
     const matches = () =>
       $(
@@ -104,24 +105,55 @@
           : kind === "chart"
             ? chart().value === expected
             : $(".big").innerText.trim() === expected &&
-              document.body.innerText.includes("Test lunch");
+              document.body.innerText.includes(
+                source === "phone" ? "Test lunch" : "Test train",
+              );
       await wait(() => live() && matches() && saved() && !isSet());
       if (source === role && kind === "entry") {
         $(".intro .primary").click();
         await wait(() => $("dialog [name=title]"));
-        value("dialog [name=title]", "Test lunch");
-        value("dialog [name=value]", "7");
+        value(
+          "dialog [name=title]",
+          role === "phone" ? "Test lunch" : "Test train",
+        );
+        value("dialog [name=value]", role === "phone" ? "7" : "4");
       }
+      let action = null;
+      const observed = new Promise((resolve) => {
+        const watch = new MutationObserver(check);
+        let requested = false;
+        function check() {
+          if (requested || !isSet()) return;
+          requested = true;
+          requestAnimationFrame(() => {
+            requested = false;
+            if (!isSet()) return;
+            watch.disconnect();
+            resolve(Date.now());
+          });
+        }
+        watch.observe(document.documentElement, {
+          attributes: true,
+          childList: true,
+          characterData: true,
+          subtree: true,
+        });
+      });
       await report("ready-" + i);
       step = "delivery-" + i;
       if (source === role) {
+        action = Date.now();
         if (kind === "lang") button().click();
         else if (kind === "chart") value(".select select", expected);
         else $("dialog .actions .primary").click();
       }
-      await wait(isSet, 8000);
-      if (!live()) throw Error("socket lost");
-      await report("visible-" + i);
+      const visible = await Promise.race([
+        observed,
+        new Promise((resolve) => setTimeout(() => resolve(null), 12000)),
+      ]);
+      if (!visible || !live() || document.hidden)
+        throw Error("no foreground delivery");
+      await report("visible-" + i, { action, visible });
     }
     step = "final-save";
     await wait(
