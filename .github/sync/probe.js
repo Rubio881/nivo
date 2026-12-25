@@ -88,6 +88,10 @@
     step = "live-connection";
     await wait(live, 32000);
     const chart = () => $(".select select");
+    const matches = () =>
+      $(
+        '.syncStatus[aria-description^="All live"], .syncStatus[aria-description^="Tous les"]',
+      );
     for (const [i, [source, kind, expected]] of rounds.entries()) {
       step = "prepare-" + i;
       const isSet = () =>
@@ -98,7 +102,7 @@
             ? chart().value === expected
             : $(".big").innerText.trim() === expected &&
               document.body.innerText.includes("Test lunch");
-      await wait(() => live() && saved() && !isSet());
+      await wait(() => live() && matches() && saved() && !isSet());
       if (source === role && kind === "entry") {
         $(".intro .primary").click();
         await wait(() => $("dialog [name=title]"));
@@ -121,6 +125,7 @@
       () =>
         saved() &&
         live() &&
+        matches() &&
         document.documentElement.lang === "en" &&
         chart().value === "week",
     );
