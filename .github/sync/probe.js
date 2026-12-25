@@ -77,7 +77,7 @@
       chrome: /Chrome\//.test(navigator.userAgent),
     });
     step = "welcome";
-    await wait(() => $(".enterGuest"));
+    await wait(() => $(".enterGuest"), 90000);
     if (button()?.textContent.trim() === "EN") button().click();
     $(
       maker
@@ -108,6 +108,13 @@
     // barrier, so even an edit that beats the receiver's HTTP reply is timed.
     await wait(live, 135000);
     await document.fonts.ready;
+    // The dashboard may have been idle while the second OS booted.
+    // Require painted foreground screens before the first user action.
+    // No budget edits, rehearsal sends or timing filters during startup.
+    await new Promise((resolve) =>
+      requestAnimationFrame(() => requestAnimationFrame(resolve)),
+    );
+    if (document.hidden) throw Error("not in foreground");
     const chart = () => $(".select select");
     const matches = () =>
       $(
