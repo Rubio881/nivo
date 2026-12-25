@@ -17,7 +17,7 @@ jobs:
   safari:
     if: github.event.repository.private == false
     runs-on: macos-26
-    timeout-minutes: 10
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
         with:
@@ -31,7 +31,7 @@ jobs:
             const devices = require(process.argv[1]).devices;
             const phone = Object.entries(devices)
               .filter(([runtime]) => runtime.includes(".iOS-"))
-              .sort(([a],[b]) => b.localeCompare(a,"en",{numeric:true}))
+              .sort(([a],[b]) => a.localeCompare(b,"en",{numeric:true}))
               .flatMap(([,items]) => items)
               .find(item => item.name.startsWith("iPhone") && item.isAvailable);
             if (!phone) throw Error("No iPhone runtime found");

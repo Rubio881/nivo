@@ -1,6 +1,7 @@
 // Only served on loopback by the test runner. The app bundle is unchanged.
 (async function () {
-  const role = location.hash.slice(1);
+  const role =
+    location.pathname === "/phone" ? "phone" : location.hash.slice(1);
   const local = window.fetch.bind(window);
   const endpoint = "https://mantledb.sh/v2/";
   window.fetch = (input, init) => {
@@ -86,7 +87,9 @@
     await wait(() => $(".intro") && saved());
     await report("saved");
     step = "live-connection";
-    await wait(live, 32000);
+    // Cold simulator startup is separate from edit latency. The four-second
+    // delivery threshold in the coordinator begins only after both are live.
+    await wait(live, 135000);
     const chart = () => $(".select select");
     const matches = () =>
       $(

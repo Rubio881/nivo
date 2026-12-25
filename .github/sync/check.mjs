@@ -3,7 +3,7 @@
 import { createServer } from "node:http";
 import { readFileSync, mkdtempSync, appendFileSync, existsSync } from "node:fs";
 import { randomBytes, randomUUID } from "node:crypto";
-import { execFileSync, spawn } from "node:child_process";
+import { spawn } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { once } from "node:events";
@@ -43,7 +43,10 @@ const unlock = () => {
   hold?.resolve();
   hold = null;
 };
-const watchdog = setTimeout(() => fail("Browser check timed out"), 150000);
+const watchdog = setTimeout(
+  () => fail("Browser check timed out"),
+  ios ? 345000 : 150000,
+);
 const server = createServer(async (req, res) => {
   res.setHeader("Cache-Control", "no-store");
   const reply = (obj = {}, code = 200, contentType = "application/json") => {
@@ -56,7 +59,10 @@ const server = createServer(async (req, res) => {
   )
     return reply({}, 403);
   const u = req.url;
-  if (u === "/") return reply(app, 200, "text/html; charset=utf-8");
+  if (u === "/" || u === "/phone") {
+    log(u === "/phone" ? "Simulator requested Nivo" : "Loading Nivo");
+    return reply(app, 200, "text/html; charset=utf-8");
+  }
   if (u === "/probe.js") return reply(probe, 200, "text/javascript");
   if (!u.startsWith("/event/") && !u.startsWith("/store/"))
     return reply({}, 404);
@@ -122,6 +128,7 @@ const server = createServer(async (req, res) => {
       )
         fail("Wrong test browser");
       log(role + " started");
+      if (role === "phone") await first.promise;
       return reply(creds);
     }
     if (event === "saved") {
@@ -188,12 +195,26 @@ try {
     const chrome =
       "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
     assert.ok(existsSync(chrome));
+    const sim = spawn(
+      "xcrun",
+      ["simctl", "openurl", process.env.NIVO_UDID, base + "phone"],
+      { stdio: "inherit" },
+    );
+    sim.once("exit", (code) =>
+      code === 0
+        ? log("Safari launch requested")
+        : fail("Could not launch Safari"),
+    );
     const child = spawn(
       chrome,
       [
         "--headless=new",
         "--no-first-run",
         "--no-default-browser-check",
+        "--disable-background-networking",
+        "--disable-extensions",
+        "--disable-component-update",
+        "--disable-gpu",
         "--disable-background-timer-throttling",
         "--user-data-dir=" + mkdtempSync(join(tmpdir(), "nivo-")),
         base + "#desktop",
@@ -202,14 +223,6 @@ try {
     );
     children.push(() => child.kill());
     child.once("exit", () => fail("Chrome stopped"));
-    await Promise.race([first.promise, finish.promise]);
-    if (!count)
-      execFileSync("xcrun", [
-        "simctl",
-        "openurl",
-        process.env.NIVO_UDID,
-        base + "#phone",
-      ]);
   } else {
     const { chromium, webkit, devices } = await import("playwright-core");
     for (const [role, engine] of [
