@@ -179,6 +179,14 @@ const server = createServer(async (req, res) => {
         "Inconsistent test clocks",
       );
       results.push(ms);
+      const stamp = sender.action;
+      const split = [
+        "sender frame " + (sender.visible - stamp),
+        "receiver frame " + (receiver.visible - stamp),
+        "sent " + (sender.sent >= stamp ? sender.sent - stamp : "pending"),
+        "received " +
+          (receiver.received >= stamp ? receiver.received - stamp : "unknown"),
+      ].join(", ");
       log(
         source +
           " → " +
@@ -189,7 +197,9 @@ const server = createServer(async (req, res) => {
           v +
           " · " +
           ms +
-          " ms · including test coordination " +
+          " ms · " +
+          split +
+          " · including test coordination " +
           elapsed +
           " ms",
       );

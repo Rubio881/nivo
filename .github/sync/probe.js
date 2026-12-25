@@ -3,6 +3,23 @@
   const role =
     location.pathname === "/phone" ? "phone" : location.hash.slice(1);
   const local = window.fetch.bind(window);
+  // Loopback test only. Record time boundaries, never the frame contents.
+  let sent = 0,
+    received = 0;
+  const NativeSocket = window.WebSocket;
+  window.WebSocket = class TimedSocket extends NativeSocket {
+    constructor(...args) {
+      super(...args);
+      this.addEventListener("message", (e) => {
+        if (typeof e.data === "string" && e.data.length > 40)
+          received = Date.now();
+      });
+    }
+    send(data) {
+      if (typeof data === "string" && data.length > 40) sent = Date.now();
+      return super.send(data);
+    }
+  };
   const endpoint = "https://mantledb.sh/v2/";
   window.fetch = (input, init) => {
     const url = String(input);
@@ -139,6 +156,7 @@
           subtree: true,
         });
       });
+      sent = received = 0;
       await report("ready-" + i);
       step = "delivery-" + i;
       if (source === role) {
@@ -153,7 +171,7 @@
       ]);
       if (!visible || !live() || document.hidden)
         throw Error("no foreground delivery");
-      await report("visible-" + i, { action, visible });
+      await report("visible-" + i, { action, visible, sent, received });
     }
     step = "final-save";
     await wait(
