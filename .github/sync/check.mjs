@@ -54,6 +54,8 @@ const watchdog = setTimeout(
   () => fail("Browser check timed out"),
   ios ? 855000 : 150000,
 );
+const desktopLaunched = Promise.withResolvers();
+let booted = false;
 const server = createServer(async (req, res) => {
   res.setHeader("Cache-Control", "no-store");
   const reply = (obj = {}, code = 200, contentType = "application/json") => {
@@ -66,6 +68,19 @@ const server = createServer(async (req, res) => {
   )
     return reply({}, 403);
   const u = req.url;
+  if (ios && u === "/standby") {
+    desktopLaunched.resolve();
+    return reply(
+      `<!doctype html><meta charset="utf-8"><title>Simulator boot</title>
+      <script>async function ready() {
+        if (await (await fetch("/booted")).json()) location.replace("/#desktop");
+        else setTimeout(ready,1000)
+      }ready()</script>`,
+      200,
+      "text/html; charset=utf-8",
+    );
+  }
+  if (ios && u === "/booted") return reply(booted);
   if (u === "/" || u === "/phone") {
     log(u === "/phone" ? "Simulator requested Nivo" : "Loading Nivo");
     return reply(app, 200, "text/html; charset=utf-8");
@@ -233,10 +248,8 @@ try {
       const [code] = await once(task, "exit");
       if (code !== 0) throw new Error("Simulator command failed");
     };
-    // Keep the desktop renderer out of the OS provisioning workload. Open
-    // both browsers fresh after boot, without making any rehearsal edits.
-    await simctl("bootstatus", process.env.NIVO_UDID, "-b");
-    await new Promise((resolve) => setTimeout(resolve, 30000));
+    // Let Chrome create its temporary profile before OS provisioning.
+    // Load Nivo in both browsers only after boot. No rehearsal edits.
     const child = spawn(
       chrome,
       [
@@ -249,13 +262,18 @@ try {
         "--disable-background-networking",
         "--disable-background-timer-throttling",
         "--user-data-dir=" + mkdtempSync(join(tmpdir(), "nivo-")),
-        base + "#desktop",
+        base + "standby",
       ],
       { stdio: "ignore" },
     );
     children.push(() => child.kill());
     child.once("exit", () => fail("Chrome stopped"));
     const startSafari = async () => {
+      await desktopLaunched.promise;
+      log("Temporary Chrome profile ready");
+      await simctl("bootstatus", process.env.NIVO_UDID, "-b");
+      await new Promise((resolve) => setTimeout(resolve, 30000));
+      booted = true;
       await first.promise;
       await simctl("openurl", process.env.NIVO_UDID, base + "phone");
       log("Safari launch requested");
