@@ -45,7 +45,7 @@ const unlock = () => {
 };
 const watchdog = setTimeout(
   () => fail("Browser check timed out"),
-  ios ? 345000 : 150000,
+  ios ? 855000 : 150000,
 );
 const server = createServer(async (req, res) => {
   res.setHeader("Cache-Control", "no-store");
@@ -133,7 +133,10 @@ const server = createServer(async (req, res) => {
     }
     if (event === "saved") {
       log(role + " opened the saved dashboard");
-      if (role === "desktop") first.resolve();
+      if (role === "desktop") {
+        first.resolve();
+        await second.promise;
+      } else second.resolve();
       return reply();
     }
     if (event === "done") {
@@ -182,6 +185,7 @@ const server = createServer(async (req, res) => {
   }
 });
 const first = Promise.withResolvers();
+const second = Promise.withResolvers();
 const children = [];
 try {
   server.listen(4173, "127.0.0.1");
@@ -195,26 +199,13 @@ try {
     const chrome =
       "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
     assert.ok(existsSync(chrome));
-    const sim = spawn(
-      "xcrun",
-      ["simctl", "openurl", process.env.NIVO_UDID, base + "phone"],
-      { stdio: "inherit" },
-    );
-    sim.once("exit", (code) =>
-      code === 0
-        ? log("Safari launch requested")
-        : fail("Could not launch Safari"),
-    );
     const child = spawn(
       chrome,
       [
         "--headless=new",
         "--no-first-run",
         "--no-default-browser-check",
-        "--disable-background-networking",
         "--disable-extensions",
-        "--disable-component-update",
-        "--disable-gpu",
         "--disable-background-timer-throttling",
         "--user-data-dir=" + mkdtempSync(join(tmpdir(), "nivo-")),
         base + "#desktop",
@@ -223,6 +214,20 @@ try {
     );
     children.push(() => child.kill());
     child.once("exit", () => fail("Chrome stopped"));
+    // Let Chrome finish its first launch before the simulator consumes
+    // resources. Keep serving requests throughout the asynchronous boot.
+    const simctl = async (...args) => {
+      const task = spawn("xcrun", ["simctl", ...args], { stdio: "inherit" });
+      const [code] = await once(task, "exit");
+      if (code !== 0) throw new Error("Simulator command failed");
+    };
+    const startSafari = async () => {
+      await first.promise;
+      await simctl("bootstatus", process.env.NIVO_UDID, "-b");
+      await simctl("openurl", process.env.NIVO_UDID, base + "phone");
+      log("Safari launch requested");
+    };
+    void startSafari().catch(() => fail("Could not launch Safari"));
   } else {
     const { chromium, webkit, devices } = await import("playwright-core");
     for (const [role, engine] of [

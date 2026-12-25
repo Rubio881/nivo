@@ -17,13 +17,13 @@ jobs:
   safari:
     if: github.event.repository.private == false
     # Standard public runner with memory for both Chrome and Simulator.
-    runs-on: macos-26-intel
-    timeout-minutes: 12
+    runs-on: macos-15-intel
+    timeout-minutes: 18
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Boot an available iPhone
+      - name: Select an available iPhone
         shell: bash
         run: |
           set -euo pipefail
@@ -34,14 +34,14 @@ jobs:
               .filter(([runtime]) => runtime.includes(".iOS-"))
               .sort(([a],[b]) => a.localeCompare(b,"en",{numeric:true}))
               .flatMap(([,items]) => items)
-              .find(item => item.name.startsWith("iPhone") && item.isAvailable);
+              .filter(item => item.name.startsWith("iPhone") && item.isAvailable)
+              .sort((a,b) => Number(a.name.includes("Pro")) - Number(b.name.includes("Pro")))[0];
             if (!phone) throw Error("No iPhone runtime found");
             console.error(phone.name);
             console.log(phone.udid);
           ' "$RUNNER_TEMP/devices.json")
           echo "NIVO_UDID=$udid" >> "$GITHUB_ENV"
-          xcrun simctl bootstatus "$udid" -b
-      - name: Compare live edits without cloud polling
+      - name: Start desktop Chrome, boot Safari and check live edits
         run: node .github/sync/check.mjs index.html --simulator
       - name: Shut down the test device
         if: always() && env.NIVO_UDID != ''
